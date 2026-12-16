@@ -1,0 +1,7 @@
+.cache/
+__pycache__/
+.venv/
+.DS_Store
+
+pareto.*
+modeles.csv

@@ -1,0 +1,88 @@
+"""Shared paths, endpoints, constants and visual settings."""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CACHE = ROOT / ".cache"
+
+URL_EDITION = "https://quelleia.com/donnees/edition.json"
+URL_MODELSDEV = "https://models.dev/api.json"
+URL_OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
+URL_OPENROUTER_ENDPOINTS = (
+    "https://openrouter.ai/api/v1/models/{id}/endpoints"
+)
+
+DEFAULT_RATE_EUR_PER_USD = 0.92472
+CACHE_MAX_AGE = 24 * 3600.0
+
+# Chart palette
+BLACK = "#0d0d0d"
+GREY = "#6b7280"
+GRID = "#e6e6e6"
+BLUE = "#2563eb"
+BLUE_EDGE = "#ffffff"
+YELLOW = "#f9e79f"
+GOLD = "#d4a017"
+
+# Reliability thresholds (QuelleIA coverage is a percentage).
+COUV_MIN = 20.0
+COUV_DOUTE = 80.0
+MARGE_DOUTE = 8.0
+CAP_EXTENSION = 20.0
+
+# Maximum distance below the running frontier maximum kept visible.
+ENVELOPE_QUELLEIA = 10.0
+
+# QuelleIA editor -> official provider id(s) in models.dev.
+OFFICIAL_PROVIDERS = {
+    "OpenAI": ["openai"],
+    "Anthropic": ["anthropic"],
+    "Google DeepMind": ["google"],
+    "DeepSeek": ["deepseek"],
+    "Meta AI": ["meta"],
+    "Xiaomi": ["xiaomi"],
+    "MiniMax": ["minimax"],
+    "Alibaba": ["alibaba"],
+    "Thinking Machines": ["thinkingmachines"],
+    "xAI": ["xai"],
+    "Mistral AI": ["mistral"],
+    "Z.ai (Zhipu AI)": ["zai", "zhipuai"],
+    "Moonshot": ["moonshotai"],
+    "Cohere": ["cohere"],
+}
+
+# Effort ranking used for the two QuelleIA charts: highest explicit effort
+# available with a finite AA cost. Unqualified / Persistent versions are ignored
+# when an explicit effort version exists.
+GLOBAL_EFFORT_RANK = {
+    "max": 16,
+    "xhigh": 15,
+    "high": 14,
+    "medium": 13,
+    "low": 12,
+    "minimal": 11,
+    "reasoning": 10,
+}
+
+# Canonical lowercase effort labels.
+EFFORT_ALIASES = {
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "x-high": "xhigh",
+    "max": "max",
+    "minimal": "minimal",
+    "instant": "instant",
+    "reasoning": "reasoning",
+    "thinking": "reasoning",
+    "non-reasoning": "non-reasoning",
+    "non-thinking": "non-reasoning",
+}
+
+NON_REASONING_EFFORTS = {"non-reasoning", "minimal", "instant"}
+
+MONTHS_EN = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]

@@ -1,0 +1,294 @@
+"""Matplotlib drawing for the two English-language Pareto charts."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.ticker import NullFormatter
+
+from .config import (
+    BLACK,
+    BLUE,
+    BLUE_EDGE,
+    CAP_EXTENSION,
+    COUV_DOUTE,
+    COUV_MIN,
+    GOLD,
+    GREY,
+    GRID,
+    MARGE_DOUTE,
+    YELLOW,
+)
+from .frontier import frontier_indices
+
+plt.rcParams["svg.fonttype"] = "none"
+plt.rcParams["font.family"] = "sans-serif"
+plt.rcParams["font.sans-serif"] = ["Arial", "Liberation Sans", "DejaVu Sans"]
+plt.rcParams["hatch.linewidth"] = 0.9
+
+CMAP_COUV = LinearSegmentedColormap.from_list(
+    "coverage", ["#b91c1c", "#e05e0b", "#f0b429", YELLOW])
+NORM_COUV = Normalize(0.0, 100.0)
+
+
+def _layout_x(p: np.ndarray, fig_w: float, ax_rect):
+    """Log-x positions, slightly spread so vertical names do not collide."""
+    paid = p[p > 0]
+    x_free = float(paid.min() * 0.55) if len(paid) else 1.0
+    has_zero = bool(np.any(p <= 0))
+    lx_raw = np.log10(np.where(p > 0, p, x_free))
+    base = lx_raw.min()
+    lx = lx_raw - base
+    ax_w_pt = fig_w * 72.0 * ax_rect[2]
+    fs = 9.0
+    gap_pt = fs + 14.0
+    span = lx.max() + 0.25
+    for _ in range(3):
+        gap = gap_pt / ax_w_pt * span
+        for i in range(1, len(lx)):
+            step = gap * 1.9 if i == 1 else gap
+            lx[i] = max(lx[i], lx[i - 1] + step)
+        span = (lx.max() - lx.min()) + 0.25
+    x_plot = 10.0 ** (lx + base)
+    if has_zero:
+        x_left = 10.0 ** (lx.min() + base - 0.012)
+        zero_tick = x_free
+    else:
+        x_left = 10.0 ** (lx.min() + base - 0.06)
+        zero_tick = None
+    x_right = 10.0 ** (lx.max() + base + 0.13)
+    return x_plot, x_left, x_right, zero_tick, fs, ax_w_pt
+
+
+def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
+                prices_date: str, source_txt: str, title: str, x_label: str,
+                y_label: str, envelope: float, y_min: float | None):
+    sub = df[
+        df["x"].notna() & (df["x"] >= 0) & df["y"].notna()
+    ].reset_index(drop=True)
+    if sub.empty:
+        print(f"! No usable data for {out_svg.name} (score + cost).",
+              file=sys.stderr)
+        return None
+
+    x_all = sub["x"].to_numpy(float)
+    y_all = sub["y"].to_numpy(float)
+    lo_raw = sub["lo"].to_numpy(float) if "lo" in sub \
+        else np.full(len(sub), np.nan)
+    hi_raw = sub["hi"].to_numpy(float) if "hi" in sub \
+        else np.full(len(sub), np.nan)
+    lo_all = np.minimum(np.where(np.isfinite(lo_raw), lo_raw, y_all), y_all)
+    hi_all = np.maximum(np.where(np.isfinite(hi_raw), hi_raw, y_all), y_all)
+    cov_all = sub["coverage"].to_numpy(float) if "coverage" in sub \
+        else np.full(len(sub), np.nan)
+
+    front = frontier_indices(
+        x_all, y_all, lo_all, hi_all, y_min=y_min, envelope=envelope)
+    if len(front) == 0:
+        print(f"! No model above the score threshold for {out_svg.name}.",
+              file=sys.stderr)
+        return None
+
+    p = x_all[front]
+    s = y_all[front]
+    lo_f = lo_all[front]
+    hi_f = hi_all[front]
+    cov_f = cov_all[front]
+    names = sub["name"].to_numpy()[front]
+    ids = sub["id"].to_numpy()[front]
+    statuses = sub["status"].to_numpy()[front] if "status" in sub \
+        else np.full(len(front), "", dtype=object)
+    prov = statuses == "provisoire"
+    n = len(front)
+
+    fig_w, fig_h = args.figsize
+    ax_rect = [0.075, 0.085, 0.910, 0.885]
+    x_plot, x_left, x_right, zero_tick, fs, ax_w_pt = _layout_x(
+        p, fig_w, ax_rect)
+
+    y_lo = max(0.0, float(s.min()) - 3.0)
+    y_hi = float(s.max()) + 11.0
+
+    fig = plt.figure(figsize=(fig_w, fig_h))
+    fig.patch.set_facecolor("white")
+    ax = fig.add_axes(ax_rect)
+    ax.set_facecolor("white")
+    ax.set_xscale("log")
+    ax.set_xlim(x_left, x_right)
+    ax.set_ylim(y_lo, y_hi)
+    ax.grid(True, axis="y", color=GRID, lw=0.8)
+    ax.grid(True, axis="x", which="major", color=GRID, lw=0.8)
+    ax.set_axisbelow("line")
+    for spine in ("top", "right"):
+        ax.spines[spine].set_visible(False)
+    ax.spines["left"].set_color("#d4d4d4")
+    ax.spines["bottom"].set_color("#d4d4d4")
+    ax.tick_params(labelsize=10, colors=BLACK, length=4, color="#9ca3af")
+    ax.tick_params(axis="x", which="minor", length=2.5, color="#c7c7c7")
+
+    # --- Error bars / margins ------------------------------------------------
+    cap_ratio = 10.0 ** (3.0 / ax_w_pt * np.log10(x_right / x_left))
+    for xi, lo_i, hi_i, cov_i in zip(x_plot, lo_f, hi_f, cov_f):
+        if np.isfinite(cov_i) and cov_i < COUV_MIN:
+            continue
+        top = min(hi_i, y_hi)
+        bot = max(lo_i, y_lo)
+        doubt = (
+            (hi_i - lo_i) > MARGE_DOUTE
+            or (np.isfinite(cov_i) and cov_i < COUV_DOUTE)
+        )
+        ax.plot([xi, xi], [bot, top], color=BLACK, lw=1.2,
+                alpha=0.75 if doubt else 0.50,
+                linestyle=(0, (1.2, 2.0)) if doubt else "solid",
+                solid_capstyle="butt", zorder=2)
+        half = (cap_ratio - 1.0) * xi
+        for yy, clipped, up in ((top, hi_i > y_hi, True),
+                                (bot, lo_i < y_lo, False)):
+            ax.plot([xi - half, xi + half], [yy, yy], color=BLACK, lw=1.2,
+                    alpha=0.50, zorder=2)
+            if clipped:
+                tip = y_hi if up else y_lo
+                ax.annotate(
+                    "", xy=(xi, tip),
+                    xytext=(xi, tip - (1.6 if up else -1.6)),
+                    arrowprops=dict(arrowstyle="-|>", color=BLACK, lw=1.0,
+                                    mutation_scale=7, alpha=0.55),
+                    zorder=2.1)
+
+    # --- Frontier ranges -----------------------------------------------------
+    def draw_band(sel, color, alpha, hatch=None, zorder=1.4):
+        sel = np.asarray(sel, dtype=int)
+        if len(sel) == 0:
+            return
+        sel = sel[np.argsort(p[sel])]
+        cov_s = cov_f[sel]
+        has_bar = ~np.isfinite(cov_s) | (cov_s >= COUV_MIN)
+        sel = sel[has_bar]
+        if len(sel) == 0:
+            return
+        xs = x_plot[sel]
+        sc, lo_s, hi_s = s[sel], lo_f[sel], hi_f[sel]
+        env = np.maximum.accumulate(sc)
+        bot = np.maximum.accumulate(np.minimum(lo_s, env))
+        top = np.maximum.accumulate(
+            np.maximum(np.minimum(hi_s, sc + CAP_EXTENSION), env))
+        top = np.minimum(top, y_hi)
+        bot = np.maximum(bot, y_lo)
+        xs = np.append(xs, x_right)
+        ax.fill_between(
+            xs, np.append(bot, bot[-1]), np.append(top, top[-1]),
+            step="post", facecolor=color if hatch is None else "none",
+            edgecolor=color, alpha=alpha, lw=0, hatch=hatch, zorder=zorder)
+
+    all_idx = np.arange(n)
+    draw_band(all_idx[prov], GOLD, 0.55, hatch="//", zorder=1.40)
+    draw_band(all_idx[~prov], BLUE, 0.16, zorder=1.42)
+    cov_prov = np.clip(np.nan_to_num(cov_f[prov], nan=0.0), 0.0, 100.0)
+    coul_prov = CMAP_COUV(NORM_COUV(cov_prov))
+    bord_prov = np.clip(coul_prov[:, :3] * 0.72, 0.0, 1.0)
+    ax.scatter(x_plot[~prov], s[~prov], s=68, color=BLUE, linewidths=1.3,
+               edgecolors=BLUE_EDGE, zorder=4)
+    ax.scatter(x_plot[prov], s[prov], s=68, color=coul_prov,
+               linewidths=1.3, edgecolors=bord_prov, zorder=4)
+
+    # --- Vertical model names -----------------------------------------------
+    for k, (xi, si, name) in enumerate(zip(x_plot, s, names)):
+        first = k == 0
+        ax.annotate(
+            str(name), xy=(xi, si),
+            xytext=(4.0 if first else -4.0, 0),
+            textcoords="offset points", rotation=90, rotation_mode="anchor",
+            ha="center", va="top" if first else "bottom",
+            fontsize=fs, color=BLACK, zorder=7)
+
+    # --- Axes ----------------------------------------------------------------
+    ax.set_xlabel(x_label, fontsize=11, color=BLACK, labelpad=8)
+    ax.set_ylabel(y_label, fontsize=11, color=BLACK, labelpad=8)
+    ticks, labels = [], []
+    if zero_tick is not None:
+        ticks.append(zero_tick)
+        labels.append("$0")
+    for t in (0.001, 0.01, 0.1, 1, 10, 100, 1000, 10000):
+        if x_left < t < x_right:
+            ticks.append(t)
+            labels.append(f"{t:g}")
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(labels)
+    ax.xaxis.set_minor_formatter(NullFormatter())
+
+    # --- Legend and notes ----------------------------------------------------
+    handles = [
+        Line2D([], [], marker="o", ls="", markersize=7.5,
+               markerfacecolor=BLUE, markeredgecolor=BLUE_EDGE,
+               markeredgewidth=1.1, label="Ranked"),
+        Patch(facecolor=BLUE, alpha=0.16, edgecolor="none",
+              label="Ranked frontier range"),
+        Patch(facecolor="none", edgecolor=GOLD, hatch="//", alpha=0.9,
+              label="Provisional frontier range"),
+        Line2D([], [], color=BLACK, lw=1.2, alpha=0.75,
+               ls=(0, (1.2, 2.0)), label="Low-confidence margin"),
+    ]
+    leg = ax.legend(handles=handles, loc="upper left", frameon=False,
+                    fontsize=9.5, handlelength=1.6, handletextpad=0.6,
+                    labelspacing=0.55, borderaxespad=0.9)
+    ax.add_artist(leg)
+    fig.canvas.draw()
+    leg_bb = leg.get_window_extent(fig.canvas.get_renderer())
+    ax_bb = ax.get_window_extent(fig.canvas.get_renderer())
+    bar_y = (leg_bb.y0 - ax_bb.y0) / ax_bb.height - 0.055
+    cax = ax.inset_axes([0.021, max(bar_y, 0.55), 0.115, 0.015])
+    cax.imshow(np.linspace(0.0, 1.0, 256).reshape(1, -1), aspect="auto",
+               cmap=CMAP_COUV, extent=(0, 100, 0, 1), origin="lower")
+    cax.set_yticks([])
+    cax.set_xticks([0, 50, 100])
+    cax.set_xticklabels(["0 %", "50 %", "100 %"])
+    cax.tick_params(labelsize=8, length=2, pad=1, colors=GREY)
+    for sp in cax.spines.values():
+        sp.set_color("#c7c7c7")
+        sp.set_linewidth(0.6)
+    cax.set_title("Provisional: coverage", fontsize=8.5, color=BLACK,
+                  loc="left", pad=3)
+
+    footer_txt = f"Score: {score_date} • Prices: {prices_date}"
+    fig.text(0.014, 0.016, footer_txt, fontsize=8, color=GREY,
+             va="bottom", ha="left")
+    fig.text(0.986, 0.016, source_txt, fontsize=8, color=GREY,
+             va="bottom", ha="right")
+
+    out_svg = Path(out_svg)
+    out_svg.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_svg, format="svg", facecolor="white",
+                metadata={"Title": title, "Description": (
+                    "Pareto frontier with error-margin dominance.")})
+    png_path = None
+    if args.png_width > 0:
+        png_path = out_svg.with_suffix(".png")
+        fig.savefig(png_path, format="png", dpi=args.png_width / fig_w,
+                    facecolor="white")
+    plt.close(fig)
+    return {
+        "n": n,
+        "ids": [str(v) for v in ids],
+        "names": [str(v) for v in names],
+        "svg": str(out_svg),
+        "png": str(png_path) if png_path else None,
+    }
+
+
+def draw_global_chart(df: pd.DataFrame, out_svg: Path, args, *,
+                      score_date: str, prices_date: str, source_txt: str,
+                      title: str, x_label: str, y_label: str):
+    return _draw_chart(
+        df, out_svg, args, score_date=score_date, prices_date=prices_date,
+        source_txt=source_txt,
+        title=title, x_label=x_label, y_label=y_label,
+        envelope=10.0, y_min=args.y_min)
