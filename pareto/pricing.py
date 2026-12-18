@@ -208,6 +208,9 @@ def estimated_cost(aa_cost: float, official_price: float | None,
     if floor_price is None or not math.isfinite(floor_price) or floor_price < 0:
         return None
     if aa_cost == 0:
+        if floor_price > 0 and official_price is not None \
+                and math.isfinite(official_price) and official_price > 0:
+            return None
         return 0.0
     if official_price is None or not math.isfinite(official_price) \
             or official_price <= 0:

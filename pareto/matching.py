@@ -39,6 +39,8 @@ def _or_norm_name(value) -> str:
     s = re.sub(r"^[^:]+:\s*", "", str(value))
     s = re.sub(r"\s*\([^)]*\)", "", s)
     s = s.replace("~", " ")
+    # Keep version markers such as "A+" distinct from "A".
+    s = s.replace("+", " plus ")
     return _or_norm(s)
 
 
@@ -88,15 +90,21 @@ def build_openrouter_matcher(models: list[dict], aliases: dict[str, str]):
         if rid in aliases:
             return aliases[rid]
         n = _or_norm(rid)
+        id_hit = None
         for k in (n, _strip_date(n)):
             if k in by_full:
-                return by_full[k]
+                id_hit = by_full[k]
+                break
             if k in by_slug:
-                return by_slug[k]
+                id_hit = by_slug[k]
+                break
         nm = _or_norm_name(row.get("name") or "")
-        if nm and nm in by_name:
-            return by_name[nm]
-        return None
+        name_hit = by_name.get(nm) if nm else None
+        # An exact display-name match wins over a slug collision such as
+        # QuelleIA "Command A+" (id "command-a") vs OpenRouter "command-a".
+        if name_hit is not None and name_hit != id_hit:
+            return name_hit
+        return id_hit
 
     return match
 

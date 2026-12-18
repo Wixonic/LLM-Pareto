@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -204,10 +205,21 @@ def main(argv=None):
         selected = select_global_max(versions)
         if selected is None:
             continue
+        cost = float(selected["cout_tache_usd"])
+        listed = [
+            row.get("input_eur"), row.get("output_eur"),
+        ]
+        if cost <= 0 and any(
+                p is not None and math.isfinite(p) and p > 0
+                for p in listed):
+            print(f"! Skipping {row['id']} ({row['name']}): Artificial "
+                  f"Analysis cost is $0 but its listed price is positive.",
+                  file=sys.stderr)
+            continue
         global_records.append({
             "row": row,
             "version": selected,
-            "cost": float(selected["cout_tache_usd"]),
+            "cost": cost,
             "or_id": or_by_id.get(str(row["id"])),
         })
 
