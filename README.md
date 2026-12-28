@@ -6,7 +6,7 @@
 [![Contributors](https://img.shields.io/github/contributors/Wixonic/FLow?color=%2308F&label=Contributors)](https://github.com/Wixonic/FLow/graphs/contributors)
 [![License](https://img.shields.io/badge/License-Wixonic%20Non--Commercial%20License-%23555.svg)](https://wixonic.fr/license/by-nc-sa-icons)
 
-> [!CAUTION] Disclaimer
+> [!CAUTION]
 > Estimated scores and costs (for example `pareto.estimated` and `pareto.floor`) are **approximations**.
 > Prices change frequently, may be incomplete or unavailable for some models, and should be checked with the providers before any decision.
 > 
