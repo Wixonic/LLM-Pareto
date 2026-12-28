@@ -35,3 +35,21 @@
 ## Sources
 
 [QuelleIA](https://quelleia.com), [AA](https://artificialanalysis.ai), [OpenRouter](https://openrouter.ai), and [models.dev](https://models.dev).
+
+## Charts
+
+### `pareto.svg`
+
+![Unavailable](pareto.svg)
+
+### `pareto.floor.svg`
+
+![Unavailable](pareto.floor.svg)
+
+### `pareto.estimated.svg`
+
+![Unavailable](pareto.estimated.svg)
+
+### `pareto.aa.svg`
+
+![Unavailable](pareto.aa.svg)

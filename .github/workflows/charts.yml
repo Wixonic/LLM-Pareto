@@ -1,0 +1,40 @@
+name: Update charts
+
+on:
+    schedule:
+        - cron: "0 12 * * *" # Daily at 12:00 UTC
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: update-charts
+    cancel-in-progress: false
+
+jobs:
+    charts:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: "3.12"
+            - name: Install dependencies
+              run: ./install.sh
+            - name: Generate charts
+              run: ./run.sh
+            - name: Commit updated charts
+              run: |
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  # pareto.* is gitignored, so force-add the SVGs shown in the README.
+                  git add -f pareto.svg pareto.floor.svg pareto.estimated.svg pareto.aa.svg
+                  if git diff --cached --quiet; then
+                    echo "No chart changes."
+                  else
+                    git commit -m "Update Pareto charts"
+                    git pull --rebase origin "${GITHUB_REF_NAME}"
+                    git push origin "HEAD:${GITHUB_REF_NAME}"
+                  fi
