@@ -1,5 +1,3 @@
-# LLM Pareto
-
 > State-of-the-Art pareto frontier charts for LLMs
 
 [![Wakatime](https://wakatime.com/badge/github/Wixonic/FLow.svg?style=flat)](https://wakatime.com/badge/github/Wixonic/FLow)
@@ -38,18 +36,18 @@
 
 ## Charts
 
-### `pareto.svg`
+### [`pareto.svg`](pareto.svg)
 
-![Unavailable](pareto.svg)
+![ QuelleIA score vs. AA cost per task](pareto.svg)
 
-### `pareto.floor.svg`
+### [`pareto.floor.svg`](pareto.floor.svg)
 
-![Unavailable](pareto.floor.svg)
+![QuelleIA score vs. AA cost per task estimated with OpenRouter :floor prices](pareto.floor.svg)
 
-### `pareto.estimated.svg`
+### [`pareto.estimated.svg`](pareto.estimated.svg)
 
-![Unavailable](pareto.estimated.svg)
+![Estimated QuelleIA score vs. AA cost per task, for each reasoning effort](pareto.estimated.svg)
 
-### `pareto.aa.svg`
+### [`pareto.aa.svg`](pareto.aa.svg)
 
-![Unavailable](pareto.aa.svg)
+![QuelleIA score vs. AA index](pareto.aa.svg)
