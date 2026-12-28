@@ -12,8 +12,20 @@ URL_OPENROUTER_ENDPOINTS = (
     "https://openrouter.ai/api/v1/models/{id}/endpoints"
 )
 
-DEFAULT_RATE_EUR_PER_USD = 0.92472
+DEFAULT_RATE_EUR_PER_USD = 0.93605648
 CACHE_MAX_AGE = 24 * 3600.0
+
+# Inputs (formerly CLI parameters; the CLI takes no parameters now).
+CSV_PATH = ROOT / "modeles.csv"
+OUTPUT_SVG = ROOT / "pareto.svg"
+QUELLEIA_STATUSES = ["classé", "provisoire"]
+PRICE_MIX = "7:2:1"  # cache read : input : output
+Y_MIN = 45.0
+FIGSIZE = (50, 15)
+PNG_WIDTH = 5000
+REFRESH_REMOTE_DATA = False
+PROMPT_FOR_UNMATCHED_MODELS = True
+VERBOSE = False
 
 # Chart palette
 BLACK = "#0d0d0d"
@@ -30,8 +42,8 @@ COUV_DOUTE = 80.0
 MARGE_DOUTE = 8.0
 CAP_EXTENSION = 20.0
 
-# Maximum distance below the running frontier maximum kept visible.
-ENVELOPE_QUELLEIA = 10.0
+# Same-price grouping threshold for bracket annotations on Pareto charts.
+PRICE_GROUP_RATIO = 1.05
 
 # QuelleIA editor -> official provider id(s) in models.dev.
 OFFICIAL_PROVIDERS = {
@@ -55,6 +67,7 @@ OFFICIAL_PROVIDERS = {
 # available with a finite AA cost. Unqualified / Persistent versions are ignored
 # when an explicit effort version exists.
 GLOBAL_EFFORT_RANK = {
+    "presistent": 17,
     "max": 16,
     "xhigh": 15,
     "high": 14,
@@ -81,6 +94,10 @@ EFFORT_ALIASES = {
 }
 
 NON_REASONING_EFFORTS = {"non-reasoning", "minimal", "instant"}
+
+# Estimated-score marker (pareto.estimated chart only).
+ESTIMATED_MARKER = "D"
+ESTIMATED_MARKER_SIZE = 60
 
 MONTHS_EN = [
     "January", "February", "March", "April", "May", "June",

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Update modeles.csv and edition.json from QuelleIA, then generate:
-#   pareto.*        QuelleIA score vs Artificial Analysis cost per task
-#   pareto.floor.*  QuelleIA score vs OpenRouter :floor estimated cost
+#   pareto.*                   QuelleIA score vs AA cost per task
+#   pareto.estimated.*         same chart with every reasoning effort as a separate model
+#   pareto.floor.*             QuelleIA score vs OpenRouter :floor estimated cost
+#   pareto.aa.*                QuelleIA score vs AA index with average line
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -62,4 +64,4 @@ else
 fi
 
 echo "==> $PYTHON -m pareto.cli"
-exec "$PYTHON" -m pareto.cli modeles.csv -o pareto.svg
+exec "$PYTHON" -m pareto.cli

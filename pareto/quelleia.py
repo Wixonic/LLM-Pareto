@@ -248,3 +248,191 @@ def select_global_max(versions: list[dict]) -> dict | None:
     if reasoning:
         return min(reasoning, key=lambda v: v["cout_tache_usd"])
     return eligible[0]
+
+
+def aa_index(version: dict) -> float | None:
+    value = version.get("indice")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def version_effort_label(version: dict) -> str:
+    """Display label for the reasoning effort of an AA version."""
+    raw = str(version.get("effort") or "").strip()
+    if raw:
+        return raw
+    name = str(version.get("nom") or "").strip()
+    if name.endswith(")") and "(" in name:
+        suffix = name[name.rfind("(") + 1:-1].strip()
+        if suffix:
+            return suffix
+    return "Unspecified"
+
+
+def best_aa_version(versions: list[dict]) -> dict | None:
+    """Version with the best AA index (ties: cheapest, then highest effort)."""
+    eligible = [v for v in versions if valid_cost(v)]
+    indexed = [v for v in eligible if aa_index(v) is not None]
+    if indexed:
+        return max(indexed, key=lambda v: (
+            aa_index(v), -float(v["cout_tache_usd"]),
+            GLOBAL_EFFORT_RANK.get(version_effort(v), 0),
+            v.get("effort_rang") or 0,
+        ))
+    return select_global_max(versions)
+
+
+def visible_versions(versions: list[dict]) -> list[dict]:
+    """AA versions to display: unspecified-effort versions are dropped
+    when the model also has specified-effort versions."""
+    specified = [v for v in versions if version_effort(v) is not None]
+    return specified if specified else list(versions)
+
+
+def best_aa_index(versions: list[dict]) -> float | None:
+    """Highest AA index among all versions of a model."""
+    indices = [
+        index for v in versions
+        if (index := aa_index(v)) is not None
+    ]
+    return max(indices) if indices else None
+
+
+class AaIndexReference:
+    """Interpolates QuelleIA score and margins from observed AA indices.
+
+    At an observed AA index, the score is the average of the models at that
+    index and the margin combines the QuelleIA margins with the dispersion
+    between those models. Between indices, values are linearly interpolated.
+    """
+
+    def __init__(self, records):
+        grouped: dict[float, list[tuple[float, float, float]]] = {}
+        observation_indices: list[float] = []
+        observation_scores: list[float] = []
+        for index, score, lo, hi in records:
+            if not isinstance(index, (int, float)) or isinstance(index, bool):
+                continue
+            if not math.isfinite(index) or not math.isfinite(score):
+                continue
+            index = float(index)
+            score = float(score)
+            lo = float(lo) if isinstance(lo, (int, float)) \
+                and math.isfinite(lo) else score
+            hi = float(hi) if isinstance(hi, (int, float)) \
+                and math.isfinite(hi) else score
+            grouped.setdefault(index, []).append(
+                (score, min(lo, score), max(hi, score)))
+            observation_indices.append(index)
+            observation_scores.append(score)
+        self.observation_indices = np.array(observation_indices, dtype=float)
+        self.observation_scores = np.array(observation_scores, dtype=float)
+        indices = sorted(grouped)
+        scores, lower_margins, upper_margins = [], [], []
+        for index in indices:
+            values = grouped[index]
+            group_scores = np.array([value[0] for value in values], dtype=float)
+            group_los = np.array([value[1] for value in values], dtype=float)
+            group_his = np.array([value[2] for value in values], dtype=float)
+            mean_score = float(group_scores.mean())
+            spread = float(group_scores.std()) if len(values) > 1 else 0.0
+            lower = float((group_scores - group_los).mean())
+            upper = float((group_his - group_scores).mean())
+            scores.append(mean_score)
+            lower_margins.append(math.hypot(lower, spread))
+            upper_margins.append(math.hypot(upper, spread))
+        self.indices = np.array(indices, dtype=float)
+        self.scores = np.array(scores, dtype=float)
+        self.lower_margins = np.array(lower_margins, dtype=float)
+        self.upper_margins = np.array(upper_margins, dtype=float)
+
+    def lookup(self, index: float):
+        if len(self.indices) == 0:
+            return None
+        score = float(np.interp(index, self.indices, self.scores))
+        lower = float(np.interp(index, self.indices, self.lower_margins))
+        upper = float(np.interp(index, self.indices, self.upper_margins))
+        return score, score - lower, score + upper
+
+
+def estimated_effort_points(versions: list[dict], selected: dict,
+                            reference: AaIndexReference, *, parent_score: float,
+                            parent_lo: float, parent_hi: float) -> list[dict]:
+    """Other explicit efforts with a QuelleIA score looked up by AA index."""
+    def parent_half_margin(value, center):
+        if not isinstance(value, (int, float)) or not math.isfinite(value):
+            return 0.0
+        return max(0.0, abs(float(value) - center))
+
+    parent_lower = parent_half_margin(parent_lo, parent_score)
+    parent_upper = parent_half_margin(parent_hi, parent_score)
+    points = []
+    for version in versions:
+        if version is selected:
+            continue
+        effort = version_effort(version)
+        if effort is None or not valid_cost(version):
+            continue
+        index = aa_index(version)
+        if index is None:
+            continue
+        looked = reference.lookup(index)
+        if looked is None:
+            continue
+        score, lo, hi = looked
+        # The estimate inherits the parent's QuelleIA uncertainty and the
+        # index lookup margin (variance addition).
+        lower = math.hypot(parent_lower, max(0.0, score - lo))
+        upper = math.hypot(parent_upper, max(0.0, hi - score))
+        raw_effort = version.get("effort")
+        label = str(raw_effort).split(",", 1)[0].strip() \
+            if raw_effort else effort
+        rank = version.get("effort_rang")
+        points.append({
+            "effort": effort,
+            "label": label,
+            "cost": float(version["cout_tache_usd"]),
+            "score": float(score),
+            "lo": float(score - lower),
+            "hi": float(score + upper),
+            "rank": rank if isinstance(rank, (int, float)) else 0,
+        })
+    points.sort(key=lambda p: (p["cost"], p["rank"], p["effort"]))
+    return points
+
+
+def best_score_version(versions: list[dict],
+                       reference: AaIndexReference) -> dict | None:
+    """Version with the best estimated QuelleIA score (lookup by AA index).
+
+    Ties go to the cheapest version. Falls back to the best-AA-index
+    version when no version has both a cost and an AA index.
+    """
+    scored = []
+    for version in versions:
+        if not valid_cost(version):
+            continue
+        index = aa_index(version)
+        if index is None:
+            continue
+        looked = reference.lookup(index) if reference is not None else None
+        if looked is not None:
+            scored.append((looked[0], version))
+    if scored:
+        return max(scored, key=lambda item: (
+            item[0], -float(item[1]["cout_tache_usd"]),
+            aa_index(item[1]),
+        ))[1]
+    return best_aa_version(versions)
+
+
+def linear_trend(points: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """Least-squares line through (x, y) observations."""
+    if len(points) < 2:
+        return None
+    xs = np.array([p[0] for p in points], dtype=float)
+    ys = np.array([p[1] for p in points], dtype=float)
+    slope, intercept = np.polyfit(xs, ys, 1)
+    return float(slope), float(intercept)

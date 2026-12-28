@@ -19,19 +19,19 @@ def parse_mix(text: str):
     parts = [p.strip() for p in text.replace(" ", "").split(":")]
     if len(parts) != 3:
         raise ValueError(
-            "--mix expects cache:input:output (e.g. 7:2:1)")
+            "PRICE_MIX expects cache:input:output (e.g. 7:2:1)")
     raw = []
     for part in parts:
         try:
             value = float(part.replace(",", "."))
         except ValueError:
-            raise ValueError(f"--mix: invalid value '{part}'")
+            raise ValueError(f"PRICE_MIX: invalid value '{part}'")
         if not math.isfinite(value) or value < 0:
-            raise ValueError("--mix: weights must be positive or zero")
+            raise ValueError("PRICE_MIX: weights must be positive or zero")
         raw.append(value)
     total = sum(raw)
     if total <= 0:
-        raise ValueError("--mix: weight sum must be > 0")
+        raise ValueError("PRICE_MIX: weight sum must be > 0")
     weights = tuple(v / total for v in raw)
     label = ":".join(f"{v:g}" for v in raw)
     return weights, label
