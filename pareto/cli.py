@@ -438,7 +438,9 @@ def main():
     if results.get("router"):
         write_site(
             OUTPUT_HTML,
+            official_svg=out_official,
             router_svg=out_router,
+            aa_svg=out_aa,
             router_points=results["router"]["points"],
             score_date=score_date,
             prices_date=prices_date,

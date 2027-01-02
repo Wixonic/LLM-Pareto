@@ -76,10 +76,25 @@ h1 {{ margin: 0 0 4px; font-size: 20px; font-weight: 600; }}
 .lead {{ margin: 0; color: var(--grey); }}
 .meta {{ margin: 6px 0 0; color: var(--grey); font-size: 12px; }}
 main {{ padding-top: 8px; padding-bottom: 24px; }}
-.chart {{ margin-top: 8px; }}
-#router-chart svg {{ width: 100%; height: auto; display: block; }}
-h2 {{ margin: 24px 0 8px; font-size: 14px; font-weight: 600; }}
-.note {{ margin: 0 0 8px; color: var(--grey); font-size: 12px; }}
+.chart-section {{ margin-top: 28px; }}
+.chart-section:first-child {{ margin-top: 12px; }}
+.section-head {{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}}
+h2 {{ margin: 0; font-size: 14px; font-weight: 600; }}
+.note {{ margin: 2px 0 0; color: var(--grey); font-size: 12px; }}
+.scroll-hint {{ margin: 8px 0 4px; color: var(--grey); font-size: 11px; }}
+.svg-link {{ color: var(--blue); font-size: 12px; white-space: nowrap; text-decoration: none; }}
+.svg-link:hover {{ text-decoration: underline; }}
+.chart-scroll {{
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}}
+.chart-scroll svg {{ display: block; width: 100%; min-width: 3600px; height: auto; }}
 .table-wrap {{ overflow-x: auto; }}
 table {{
   width: 100%;
@@ -95,8 +110,6 @@ th, td {{
 }}
 th {{ color: var(--grey); font-weight: 600; }}
 td.name {{ min-width: 180px; white-space: normal; }}
-.other ul {{ margin: 0; padding-left: 18px; color: var(--grey); }}
-.other li {{ margin: 2px 0; }}
 a {{ color: var(--blue); text-decoration: none; }}
 a:hover {{ text-decoration: underline; }}
 footer {{
@@ -227,9 +240,47 @@ def _script(points: list[dict]) -> str:
 """.strip()
 
 
-def render_site(*, router_svg: Path, router_points: list[dict],
-                score_date: str, prices_date: str, source_txt: str) -> str:
-    svg = _inline_svg(router_svg)
+def _chart_section(*, title: str, description: str, href: str, svg: str,
+                   chart_id: str = "") -> str:
+    id_attr = f' id="{chart_id}"' if chart_id else ""
+    return f"""  <section class="chart-section">
+    <div class="section-head">
+      <div>
+        <h2>{html.escape(title)}</h2>
+        <p class="note">{html.escape(description)}</p>
+      </div>
+      <a class="svg-link" href="{html.escape(href)}" target="_blank" rel="noopener">Open SVG ↗</a>
+    </div>
+    <p class="scroll-hint">Scroll sideways or open the SVG for full size.</p>
+    <div class="chart-scroll"{id_attr}>
+{svg}
+    </div>
+  </section>"""
+
+
+def render_site(*, official_svg: Path, router_svg: Path, aa_svg: Path,
+                router_points: list[dict], score_date: str, prices_date: str,
+                source_txt: str) -> str:
+    reference = _chart_section(
+        title="Reference — measured cost",
+        description=("QuelleIA score vs. measured Artificial Analysis cost per "
+                     "task at max reasoning effort."),
+        href="pareto.svg",
+        svg=_inline_svg(official_svg))
+    router = _chart_section(
+        title="OpenRouter estimate — all reasoning efforts",
+        description=("Estimated cost from the cheapest active endpoint, price "
+                     "mix 7:2:1. Estimated scores are marked with diamonds. "
+                     "Hover a point for details."),
+        href="pareto.router.svg",
+        svg=_inline_svg(router_svg),
+        chart_id="router-chart")
+    aa = _chart_section(
+        title="Artificial Analysis index",
+        description=("QuelleIA score vs. Artificial Analysis index at max "
+                     "reasoning effort."),
+        href="pareto.aa.svg",
+        svg=_inline_svg(aa_svg))
     rows = _table_rows(router_points)
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -244,18 +295,19 @@ def render_site(*, router_svg: Path, router_points: list[dict],
 <body>
 <header>
   <h1>LLM Pareto</h1>
-  <p class="lead">QuelleIA score vs OpenRouter estimated cost per task, for every reasoning effort. Hover a point for details.</p>
+  <p class="lead">Reference and OpenRouter decision charts for LLM capability vs. cost per task.</p>
   <p class="meta">Score: {html.escape(score_date)} · Prices: {html.escape(prices_date)}</p>
 </header>
 <main>
-  <section class="chart">
-    <div id="router-chart">
-{svg}
+{reference}
+{router}
+  <section class="chart-section">
+    <div class="section-head">
+      <div>
+        <h2>OpenRouter frontier points</h2>
+        <p class="note">≈ marks an estimated score.</p>
+      </div>
     </div>
-  </section>
-  <section>
-    <h2>Frontier points</h2>
-    <p class="note">≈ marks an estimated score.</p>
     <div class="table-wrap">
       <table>
         <thead>
@@ -267,13 +319,7 @@ def render_site(*, router_svg: Path, router_points: list[dict],
       </table>
     </div>
   </section>
-  <section class="other">
-    <h2>Other charts</h2>
-    <ul>
-      <li><a href="pareto.svg">pareto.svg</a> — reference: QuelleIA score vs measured Artificial Analysis cost per task at max reasoning effort.</li>
-      <li><a href="pareto.aa.svg">pareto.aa.svg</a> — QuelleIA score vs Artificial Analysis index at max reasoning effort.</li>
-    </ul>
-  </section>
+{aa}
 </main>
 <footer>
   <span>Score: {html.escape(score_date)} · Prices: {html.escape(prices_date)}</span>
