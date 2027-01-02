@@ -51,8 +51,6 @@ from .quelleia import (
     AaIndexReference,
     aa_index,
     aa_versions,
-    best_aa_version,
-    best_score_version,
     edition_metadata,
     estimated_effort_points,
     format_date_en,
@@ -60,7 +58,7 @@ from .quelleia import (
     load_fiches,
     load_quelleia_rows,
     scored_rows,
-    valid_cost,
+    select_global_max,
     version_effort,
     version_effort_label,
     visible_versions,
@@ -238,7 +236,7 @@ def main():
     reference_records = []
     for row in df.to_dict("records"):
         versions = visible_versions(aa_versions(fiches.get(str(row["id"]))))
-        ref_version = best_aa_version(versions)
+        ref_version = select_global_max(versions)
         if ref_version is None:
             continue
         index = aa_index(ref_version)
@@ -254,20 +252,20 @@ def main():
     for row in df.to_dict("records"):
         model_id = str(row["id"])
         versions = visible_versions(aa_versions(fiches.get(model_id)))
-        selected = best_score_version(versions, index_reference)
-        for slot, version in enumerate(versions):
-            index = aa_index(version)
+        selected = select_global_max(versions)
+        if selected is not None:
+            index = aa_index(selected)
             if index is not None:
                 aa_rows.append({
-                    "id": _variant_id(model_id, version, slot),
+                    "id": _variant_id(model_id, selected,
+                                      versions.index(selected)),
                     "index": index,
-                    "name": _display_name(row, version),
+                    "name": _display_name(row, selected),
                     "score": row["score"],
                     "lo": row["lo"], "hi": row["hi"],
                     "status": row["status"], "coverage": row["coverage"],
                 })
-            if valid_cost(version) and version is selected \
-                    and _zero_cost_with_listed_price(row, version):
+            if _zero_cost_with_listed_price(row, selected):
                 print(f"! Skipping {model_id} ({row['name']}): "
                       f"Artificial Analysis cost is $0 but its listed "
                       f"price is positive.", file=sys.stderr)
@@ -385,7 +383,7 @@ def main():
         score_date=score_date, prices_date=prices_date,
         source_txt="quelleia.com • artificialanalysis.ai",
         title=("Pareto frontier — QuelleIA score vs "
-               "Artificial Analysis cost per task (best-score effort; "
+               "Artificial Analysis cost per task (max reasoning effort; "
                "reasoning effort in each label)"),
         x_label=x_label_official, y_label=y_label_global)
 
@@ -405,7 +403,7 @@ def main():
         source_txt=("quelleia.com • artificialanalysis.ai • "
                     "openrouter.ai • models.dev"),
         title=("Pareto frontier — QuelleIA score vs OpenRouter :floor "
-               "estimated cost (best-score effort; reasoning effort and "
+               "estimated cost (max reasoning effort; reasoning effort and "
                "cheapest provider in each label)"),
         x_label=x_label_estimate, y_label=y_label_global)
 
@@ -415,7 +413,7 @@ def main():
         score_date=score_date, prices_date=prices_date,
         source_txt="quelleia.com • artificialanalysis.ai",
         title=("QuelleIA score vs Artificial Analysis index "
-               "(every reasoning effort as a separate model)"))
+               "(max reasoning effort)"))
 
     # --- Concise summary -----------------------------------------------------
     print(f"QuelleIA scored models: {len(df)}; AA cost per task: "

@@ -271,33 +271,11 @@ def version_effort_label(version: dict) -> str:
     return "Unspecified"
 
 
-def best_aa_version(versions: list[dict]) -> dict | None:
-    """Version with the best AA index (ties: cheapest, then highest effort)."""
-    eligible = [v for v in versions if valid_cost(v)]
-    indexed = [v for v in eligible if aa_index(v) is not None]
-    if indexed:
-        return max(indexed, key=lambda v: (
-            aa_index(v), -float(v["cout_tache_usd"]),
-            GLOBAL_EFFORT_RANK.get(version_effort(v), 0),
-            v.get("effort_rang") or 0,
-        ))
-    return select_global_max(versions)
-
-
 def visible_versions(versions: list[dict]) -> list[dict]:
     """AA versions to display: unspecified-effort versions are dropped
     when the model also has specified-effort versions."""
     specified = [v for v in versions if version_effort(v) is not None]
     return specified if specified else list(versions)
-
-
-def best_aa_index(versions: list[dict]) -> float | None:
-    """Highest AA index among all versions of a model."""
-    indices = [
-        index for v in versions
-        if (index := aa_index(v)) is not None
-    ]
-    return max(indices) if indices else None
 
 
 class AaIndexReference:
@@ -401,31 +379,6 @@ def estimated_effort_points(versions: list[dict], selected: dict,
         })
     points.sort(key=lambda p: (p["cost"], p["rank"], p["effort"]))
     return points
-
-
-def best_score_version(versions: list[dict],
-                       reference: AaIndexReference) -> dict | None:
-    """Version with the best estimated QuelleIA score (lookup by AA index).
-
-    Ties go to the cheapest version. Falls back to the best-AA-index
-    version when no version has both a cost and an AA index.
-    """
-    scored = []
-    for version in versions:
-        if not valid_cost(version):
-            continue
-        index = aa_index(version)
-        if index is None:
-            continue
-        looked = reference.lookup(index) if reference is not None else None
-        if looked is not None:
-            scored.append((looked[0], version))
-    if scored:
-        return max(scored, key=lambda item: (
-            item[0], -float(item[1]["cout_tache_usd"]),
-            aa_index(item[1]),
-        ))[1]
-    return best_aa_version(versions)
 
 
 def linear_trend(points: list[tuple[float, float]]) -> tuple[float, float] | None:

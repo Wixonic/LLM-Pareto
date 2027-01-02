@@ -25,10 +25,10 @@
 
 ## Generated charts
 
-- `pareto.svg` / `.png`: QuelleIA score vs. AA cost per task
-- `pareto.floor.svg` / `.png`: QuelleIA score vs. AA cost per task **estimated** with OpenRouter `:floor` prices
+- `pareto.svg` / `.png`: QuelleIA score vs. AA cost per task at max reasoning effort
+- `pareto.floor.svg` / `.png`: QuelleIA score vs. AA cost per task at max reasoning effort, **estimated** with OpenRouter `:floor` prices
 - `pareto.estimated.svg` / `.png`: **Estimated** QuelleIA score vs. AA cost per task, for each reasoning effort
-- `pareto.aa.svg` / `.png`: QuelleIA score vs. AA index
+- `pareto.aa.svg` / `.png`: QuelleIA score vs. AA index at max reasoning effort
 
 ## Sources
 
