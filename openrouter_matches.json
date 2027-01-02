@@ -1,0 +1,9 @@
+{
+  "matches": {
+    "beam-1-0": "reflection/beam-1.0-501b-a23b",
+    "mistral-large-4-preview": "mistralai/mistral-large-4-0",
+    "muse-glimmer": "meta/muse-glimmer-30b",
+    "qwen-3-8-27b": "qwen/qwen3.8-27b",
+    "step-5-preview": "stepfun/step-5"
+  }
+}

@@ -7,6 +7,8 @@ on:
 
 permissions:
     contents: write
+    pages: write
+    id-token: write
 
 concurrency:
     group: update-charts
@@ -15,6 +17,9 @@ concurrency:
 jobs:
     charts:
         runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
         timeout-minutes: 60
         steps:
             - uses: actions/checkout@v4
@@ -29,8 +34,8 @@ jobs:
               run: |
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  # pareto.* is gitignored, so force-add the SVGs shown in the README.
-                  git add -f pareto.svg pareto.floor.svg pareto.estimated.svg pareto.aa.svg
+                  # pareto.* is gitignored, so force-add the generated files.
+                  git add -f pareto.svg pareto.router.svg pareto.aa.svg index.html
                   if git diff --cached --quiet; then
                     echo "No chart changes."
                   else
@@ -38,3 +43,16 @@ jobs:
                     git pull --rebase origin "${GITHUB_REF_NAME}"
                     git push origin "HEAD:${GITHUB_REF_NAME}"
                   fi
+            - name: Prepare Pages site
+              run: |
+                  SITE_DIR="${{ runner.temp }}/site"
+                  rm -rf "$SITE_DIR"
+                  mkdir -p "$SITE_DIR"
+                  cp index.html pareto.svg pareto.router.svg pareto.aa.svg "$SITE_DIR/"
+            - name: Upload Pages artifact
+              uses: actions/upload-pages-artifact@v3
+              with:
+                  path: ${{ runner.temp }}/site
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v4

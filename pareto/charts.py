@@ -87,6 +87,22 @@ def _price_groups(prices: np.ndarray) -> list[tuple[int, int]]:
     return groups
 
 
+def _point_value(value):
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    return str(value)
+
+
 def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
                 prices_date: str, source_txt: str, title: str, x_label: str,
                 y_label: str, envelope: float, y_min: float | None,
@@ -126,8 +142,8 @@ def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
     statuses = sub["status"].to_numpy()[front] if "status" in sub \
         else np.full(len(front), "", dtype=object)
     prov = statuses == "provisoire"
-    estimated_f = sub["estimated"].astype(bool).to_numpy()[front] \
-        if "estimated" in sub else np.zeros(len(front), dtype=bool)
+    estimated_f = sub["estimated_score"].astype(bool).to_numpy()[front] \
+        if "estimated_score" in sub else np.zeros(len(front), dtype=bool)
     n = len(front)
     price_groups = _price_groups(p)
 
@@ -191,7 +207,7 @@ def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
                     zorder=2.1)
 
     # --- Frontier ranges -----------------------------------------------------
-    # Priority: ranked real > provisional real > ranked estimated >
+    # Priority: ranked real > ranked estimated > provisional real >
     # provisional estimated. A lower-priority band is clipped above the
     # top of every higher-priority band (margins included), so its hatch
     # only shows where it pokes above them.
@@ -264,11 +280,11 @@ def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
         "ranked_est": band_envelope(all_idx[~prov & estimated_f]),
         "prov_est": band_envelope(all_idx[prov & estimated_f]),
     }
-    priority = ["ranked_real", "prov_real", "ranked_est", "prov_est"]
+    priority = ["ranked_real", "ranked_est", "prov_real", "prov_est"]
     styles = {
         "ranked_real": (BLUE, 0.16, None, 1.42),
         "prov_real": (GOLD, 0.55, "//", 1.40),
-        "ranked_est": (BLUE, 0.9, "//", 1.46),
+        "ranked_est": (BLUE, 0.45, "//", 1.46),
         "prov_est": (GOLD, 0.9, "//", 1.41),
     }
     for rank, name in enumerate(priority):
@@ -346,7 +362,7 @@ def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
                              label="Same price (within 5%)"))
     if np.any(estimated_f):
         handles.append(Patch(facecolor="none", edgecolor=BLUE,
-                             hatch="//", alpha=0.9,
+                             hatch="//", alpha=0.45,
                              label="Estimated frontier range"))
     if np.any(estimated_f):
         handles.append(Line2D(
@@ -390,11 +406,38 @@ def _draw_chart(df: pd.DataFrame, out_svg: Path, args, *, score_date: str,
         png_path = out_svg.with_suffix(".png")
         fig.savefig(png_path, format="png", dpi=args.png_width / fig_w,
                     facecolor="white")
+    meta_columns = ("effort", "provider", "quantization", "official_price",
+                    "router_price", "price_ratio")
+    scale = 72.0 / fig.dpi
+    svg_height_pt = float(fig.bbox.height) * scale
+    points = []
+    for k in range(n):
+        source_index = int(front[k])
+        row_data = sub.iloc[source_index]
+        px, py = ax.transData.transform((float(x_plot[k]), float(s[k])))
+        point = {
+            "id": str(ids[k]),
+            "name": str(names[k]),
+            "score": float(s[k]),
+            "lo": float(lo_f[k]),
+            "hi": float(hi_f[k]),
+            "cost": float(x_all[source_index]),
+            "estimated_score": bool(estimated_f[k]),
+            "status": str(statuses[k]),
+            "coverage": _point_value(cov_f[k]),
+            "svg_x": round(float(px) * scale, 3),
+            "svg_y": round(svg_height_pt - float(py) * scale, 3),
+        }
+        for column in meta_columns:
+            if column in sub.columns:
+                point[column] = _point_value(row_data[column])
+        points.append(point)
     plt.close(fig)
     return {
         "n": n,
         "ids": [str(v) for v in ids],
         "names": [str(v) for v in names],
+        "points": points,
         "svg": str(out_svg),
         "png": str(png_path) if png_path else None,
         "summary": f"{n} frontier",

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Update modeles.csv and edition.json from QuelleIA, then generate:
-#   pareto.*                   QuelleIA score vs AA cost per task
-#   pareto.estimated.*         same chart with every reasoning effort as a separate model
-#   pareto.floor.*             QuelleIA score vs OpenRouter :floor estimated cost
+#   pareto.*                   QuelleIA score vs AA cost per task (reference, max effort)
+#   pareto.router.*            QuelleIA score vs OpenRouter estimated cost, every reasoning effort
 #   pareto.aa.*                QuelleIA score vs AA index with average line
+#   index.html                 static interactive page
 set -euo pipefail
 
 cd "$(dirname "$0")"

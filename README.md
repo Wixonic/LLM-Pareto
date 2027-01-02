@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/License-Wixonic%20Non--Commercial%20License-%23555.svg)](https://wixonic.fr/license/by-nc-sa-icons)
 
 > [!CAUTION]
-> Estimated scores and costs (for example `pareto.estimated` and `pareto.floor`) are **approximations**.
+> Estimated scores and OpenRouter costs (in `pareto.router`) are **approximations**.
 > Prices change frequently, may be incomplete or unavailable for some models, and should be checked with the providers before any decision.
 > 
 > **The data shown in these charts is not mine.**
@@ -25,10 +25,12 @@
 
 ## Generated charts
 
-- `pareto.svg` / `.png`: QuelleIA score vs. AA cost per task at max reasoning effort
-- `pareto.floor.svg` / `.png`: QuelleIA score vs. AA cost per task at max reasoning effort, **estimated** with OpenRouter `:floor` prices
-- `pareto.estimated.svg` / `.png`: **Estimated** QuelleIA score vs. AA cost per task, for each reasoning effort
+- `pareto.svg` / `.png`: reference — QuelleIA score vs. measured AA cost per task at max reasoning effort
+- `pareto.router.svg` / `.png`: decision chart — QuelleIA score vs. **estimated** OpenRouter cost per task, for every reasoning effort (cheapest active endpoint, blended price mix; estimated scores marked)
 - `pareto.aa.svg` / `.png`: QuelleIA score vs. AA index at max reasoning effort
+- `index.html`: static interactive page (also published at [pareto.wixonic.fr](https://pareto.wixonic.fr))
+
+Manual QuelleIA → OpenRouter matches are stored in the tracked `openrouter_matches.json` file, so the GitHub Action uses the same matches as local runs.
 
 ## Sources
 
@@ -38,15 +40,11 @@
 
 ### [`pareto.svg`](pareto.svg)
 
-![ QuelleIA score vs. AA cost per task](pareto.svg)
+![QuelleIA score vs. measured AA cost per task](pareto.svg)
 
-### [`pareto.floor.svg`](pareto.floor.svg)
+### [`pareto.router.svg`](pareto.router.svg)
 
-![QuelleIA score vs. AA cost per task estimated with OpenRouter :floor prices](pareto.floor.svg)
-
-### [`pareto.estimated.svg`](pareto.estimated.svg)
-
-![Estimated QuelleIA score vs. AA cost per task, for each reasoning effort](pareto.estimated.svg)
+![QuelleIA score vs. estimated OpenRouter cost per task, for each reasoning effort](pareto.router.svg)
 
 ### [`pareto.aa.svg`](pareto.aa.svg)
 

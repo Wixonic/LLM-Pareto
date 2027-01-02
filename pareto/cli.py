@@ -17,6 +17,8 @@ from .config import (
     DEFAULT_CACHE,
     FIGSIZE,
     OFFICIAL_PROVIDERS,
+    OPENROUTER_MATCHES_PATH,
+    OUTPUT_HTML,
     OUTPUT_SVG,
     PNG_WIDTH,
     PRICE_MIX,
@@ -63,12 +65,12 @@ from .quelleia import (
     version_effort_label,
     visible_versions,
 )
+from .site import write_site
 
 
-def _output_names(out_svg: Path) -> tuple[Path, Path, Path, Path]:
+def _output_names(out_svg: Path) -> tuple[Path, Path, Path]:
     base = out_svg.with_suffix("")
-    return (out_svg, Path(str(base) + ".floor.svg"),
-            Path(str(base) + ".estimated.svg"),
+    return (out_svg, Path(str(base) + ".router.svg"),
             Path(str(base) + ".aa.svg"))
 
 
@@ -91,20 +93,82 @@ def _variant_id(model_id: str, version, slot: int) -> str:
     return f"{model_id}@{effort}[{slot}]"
 
 
-def _build_global_frames(global_records):
-    official_rows = []
-    estimated_rows = []
+OFFICIAL_COLUMNS = [
+    "id", "name", "x", "y", "lo", "hi", "status", "coverage",
+    "estimated_score",
+]
+ROUTER_COLUMNS = OFFICIAL_COLUMNS + [
+    "effort", "provider", "quantization", "official_price", "router_price",
+    "price_ratio",
+]
+
+
+def _build_official_frame(global_records) -> pd.DataFrame:
+    rows = []
     for record in global_records:
         row = record["row"]
-        base = {
+        rows.append({
             "id": row["id"], "name": record["name"],
             "x": record["cost"], "y": row["score"],
             "lo": row["lo"], "hi": row["hi"],
             "status": row["status"], "coverage": row["coverage"],
-            "estimated": False,
-        }
-        official_rows.append(base)
-        estimated_rows.append(dict(base))
+            "estimated_score": False,
+        })
+    return pd.DataFrame(rows, columns=OFFICIAL_COLUMNS)
+
+
+def _build_router_frame(global_records, endpoints_by_id, md_index, weights,
+                        rate_eur_per_usd):
+    rows = []
+    skips = []
+    routed_models = set()
+    for record in global_records:
+        row = record["row"]
+        model_id = str(row["id"])
+        or_id = record["or_id"]
+        if not or_id:
+            skips.append((model_id, "no OpenRouter model match"))
+            continue
+        official_price, _ = official_blended_price(
+            row, or_id, md_index, OFFICIAL_PROVIDERS, weights,
+            rate_eur_per_usd)
+        router_price, endpoint = openrouter_floor(
+            endpoints_by_id.get(or_id, []), weights)
+        if router_price is None or endpoint is None:
+            skips.append((model_id,
+                          "no active standard/flex OpenRouter endpoint"))
+            continue
+        if official_price is None or not math.isfinite(official_price) \
+                or official_price <= 0:
+            skips.append((model_id, "no official base price"))
+            continue
+        price_ratio = router_price / official_price
+        provider = str(endpoint.get("provider") or "").strip() or None
+        quantization = str(endpoint.get("quantization") or "").strip() \
+            or "unknown"
+        before = len(rows)
+
+        def add_point(point_id, name, aa_cost, score, lo, hi, effort,
+                      estimated_score):
+            cost = estimated_cost(aa_cost, official_price, router_price)
+            if cost is None:
+                return
+            rows.append({
+                "id": point_id, "name": name, "x": cost,
+                "y": score, "lo": lo, "hi": hi,
+                "status": row["status"], "coverage": row["coverage"],
+                "estimated_score": estimated_score,
+                "effort": effort, "provider": provider,
+                "quantization": quantization,
+                "official_price": official_price,
+                "router_price": router_price,
+                "price_ratio": price_ratio,
+            })
+
+        add_point(
+            str(row["id"]), record["name"], record["cost"],
+            row["score"], row["lo"], row["hi"],
+            version_effort_label(record["version"]), False)
         used_ids = {str(row["id"])}
         for point in record["efforts"]:
             effort_id = f"{row['id']}@{point['effort']}"
@@ -113,22 +177,15 @@ def _build_global_frames(global_records):
                 effort_id = f"{row['id']}@{point['effort']}#{suffix}"
                 suffix += 1
             used_ids.add(effort_id)
-            estimated_rows.append({
-                "id": effort_id,
-                "name": f"{row['name']} ({point['label']})",
-                "x": point["cost"], "y": point["score"],
-                "lo": point["lo"], "hi": point["hi"],
-                "status": row["status"], "coverage": row["coverage"],
-                "estimated": True,
-            })
-    columns = [
-        "id", "name", "x", "y", "lo", "hi", "status", "coverage",
-        "estimated",
-    ]
-    return (
-        pd.DataFrame(official_rows, columns=columns),
-        pd.DataFrame(estimated_rows, columns=columns),
-    )
+            add_point(
+                effort_id, f"{row['name']} ({point['label']})",
+                point["cost"], point["score"], point["lo"], point["hi"],
+                point["label"], True)
+        if len(rows) == before:
+            skips.append((model_id, "no usable cost estimate"))
+            continue
+        routed_models.add(model_id)
+    return pd.DataFrame(rows, columns=ROUTER_COLUMNS), skips, routed_models
 
 
 def main():
@@ -136,7 +193,7 @@ def main():
         figsize=FIGSIZE, png_width=PNG_WIDTH, y_min=max(0.0, Y_MIN))
 
     try:
-        weights, _ = parse_mix(PRICE_MIX)
+        weights, mix_label = parse_mix(PRICE_MIX)
     except ValueError as exc:
         sys.exit(str(exc))
 
@@ -145,8 +202,7 @@ def main():
         sys.exit(f"CSV file not found: {CSV_PATH} "
                  f"(run ./run.sh to download it).")
 
-    (out_official, out_floor, out_estimated,
-     out_aa) = _output_names(OUTPUT_SVG)
+    out_official, out_router, out_aa = _output_names(OUTPUT_SVG)
     cache_dir = DEFAULT_CACHE
     cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -200,7 +256,13 @@ def main():
 
     candidate_or = candidate_models(or_models)
     valid_or_ids = {str(m["id"]) for m in candidate_or}
-    matches_path = cache_dir / "openrouter_matches.json"
+    matches_path = OPENROUTER_MATCHES_PATH
+    legacy_matches_path = cache_dir / "openrouter_matches.json"
+    if not matches_path.exists() and legacy_matches_path.exists():
+        legacy_matches = load_saved_openrouter_matches(legacy_matches_path)
+        if legacy_matches:
+            save_openrouter_matches(matches_path, legacy_matches)
+            print(f"Migrated OpenRouter matches to {matches_path.name}.")
     saved_matches = load_saved_openrouter_matches(matches_path)
     aliases = {}
     for qid, oid in saved_matches.items():
@@ -311,7 +373,7 @@ def main():
             save_openrouter_matches(matches_path, aliases)
             print(f"  Saved {qid} -> {chosen} ({matches_path})")
 
-    official_df, estimated_df = _build_global_frames(global_records)
+    official_df = _build_official_frame(global_records)
     aa_df = pd.DataFrame(aa_rows, columns=[
         "id", "index", "name", "score", "lo", "hi", "status", "coverage",
     ])
@@ -333,49 +395,16 @@ def main():
             for oid, err in ep_errors[:20]:
                 print(f"  {oid}: {err}")
 
-    # --- Floor-estimate chart data ------------------------------------------
-    floor_rows = []
-    floor_skips = []
-    for g in global_records:
-        row, or_id = g["row"], g["or_id"]
-        official_price, _ = official_blended_price(
-            row, or_id, md_index, OFFICIAL_PROVIDERS, weights,
-            meta["rate_eur_per_usd"])
-        floor_price = None
-        floor_provider = None
-        if or_id:
-            floor_price, floor_endpoint = openrouter_floor(
-                endpoints_by_id.get(or_id, []), weights)
-            if floor_endpoint is not None:
-                floor_provider = str(
-                    floor_endpoint.get("provider") or "").strip() or None
-        est = estimated_cost(g["cost"], official_price, floor_price)
-        if est is None:
-            if not or_id:
-                reason = "no OpenRouter model match"
-            elif floor_price is None:
-                reason = "no active standard/flex OpenRouter endpoint"
-            else:
-                reason = "no official base price"
-            floor_skips.append((row["id"], reason))
-            continue
-        floor_rows.append({
-            "id": str(row["id"]),
-            "name": (f"[{floor_provider}] {g['name']}"
-                     if floor_provider else g["name"]),
-            "x": est, "y": row["score"],
-            "lo": row["lo"], "hi": row["hi"],
-            "status": row["status"], "coverage": row["coverage"],
-            "estimated": False,
-        })
-    floor_df = pd.DataFrame(floor_rows, columns=[
-        "id", "name", "x", "y", "lo", "hi", "status", "coverage",
-        "estimated"])
+    # --- Router-estimate chart data ------------------------------------------
+    router_df, router_skips, routed_models = _build_router_frame(
+        global_records, endpoints_by_id, md_index, weights,
+        meta["rate_eur_per_usd"])
 
     # --- Draw the charts -----------------------------------------------------
     y_label_global = "Score"
     x_label_official = "Average cost in $"
-    x_label_estimate = "Estimated average cost in $"
+    router_source_txt = ("quelleia.com • artificialanalysis.ai • "
+                         "openrouter.ai • models.dev")
 
     results = {}
     results["official"] = draw_global_chart(
@@ -387,25 +416,16 @@ def main():
                "reasoning effort in each label)"),
         x_label=x_label_official, y_label=y_label_global)
 
-    results["estimated"] = draw_global_chart(
-        estimated_df, out_estimated, chart_args,
+    results["router"] = draw_global_chart(
+        router_df, out_router, chart_args,
         score_date=score_date, prices_date=prices_date,
-        source_txt="quelleia.com • artificialanalysis.ai",
-        title=("Pareto frontier — Estimated QuelleIA score vs "
-               "Artificial Analysis cost per task (every reasoning effort "
-               "as a separate model, scores estimated from AA index)"),
-        x_label=x_label_official, y_label="Estimated score",
-        footer_score_label="Estimated score")
-
-    results["floor"] = draw_global_chart(
-        floor_df, out_floor, chart_args,
-        score_date=score_date, prices_date=prices_date,
-        source_txt=("quelleia.com • artificialanalysis.ai • "
-                    "openrouter.ai • models.dev"),
-        title=("Pareto frontier — QuelleIA score vs OpenRouter :floor "
-               "estimated cost (max reasoning effort; reasoning effort and "
-               "cheapest provider in each label)"),
-        x_label=x_label_estimate, y_label=y_label_global)
+        source_txt=router_source_txt,
+        title=("Pareto frontier — QuelleIA score vs OpenRouter "
+               "estimated cost per task (every reasoning effort; "
+               "cheapest active endpoint; estimated scores marked)"),
+        x_label=(f"Estimated average cost in $ "
+                 f"(OpenRouter, price mix {mix_label})"),
+        y_label=y_label_global)
 
     results["aa"] = draw_aa_chart(
         aa_df, out_aa, chart_args,
@@ -415,20 +435,31 @@ def main():
         title=("QuelleIA score vs Artificial Analysis index "
                "(max reasoning effort)"))
 
+    if results.get("router"):
+        write_site(
+            OUTPUT_HTML,
+            router_svg=out_router,
+            router_points=results["router"]["points"],
+            score_date=score_date,
+            prices_date=prices_date,
+            source_txt=router_source_txt)
+
     # --- Concise summary -----------------------------------------------------
     print(f"QuelleIA scored models: {len(df)}; AA cost per task: "
           f"{len(global_records)}")
-    print(f"OpenRouter :floor estimate: {len(floor_rows)}/"
-          f"{len(global_records)}")
+    print(f"OpenRouter router estimate: {len(routed_models)}/"
+          f"{len(global_records)} models, {len(router_df)} points")
     for res in results.values():
         if res:
             outputs = res["svg"] + (f" + {res['png']}" if res["png"] else "")
             summary = res.get("summary", f"{res['n']} frontier")
             print(f"Wrote {outputs} ({summary})")
+    if results.get("router"):
+        print(f"Wrote {OUTPUT_HTML}")
 
-    if VERBOSE and floor_skips:
-        print("\nGlobal models without floor estimate:")
-        for qid, reason in floor_skips:
+    if VERBOSE and router_skips:
+        print("\nGlobal models without router estimate:")
+        for qid, reason in router_skips:
             print(f"  {qid}: {reason}")
 
     if not any(results.values()):

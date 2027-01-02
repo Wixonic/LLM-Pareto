@@ -18,6 +18,8 @@ CACHE_MAX_AGE = 24 * 3600.0
 # Inputs (formerly CLI parameters; the CLI takes no parameters now).
 CSV_PATH = ROOT / "modeles.csv"
 OUTPUT_SVG = ROOT / "pareto.svg"
+OUTPUT_HTML = ROOT / "index.html"
+OPENROUTER_MATCHES_PATH = ROOT / "openrouter_matches.json"
 QUELLEIA_STATUSES = ["classé", "provisoire"]
 PRICE_MIX = "7:2:1"  # cache read : input : output
 Y_MIN = 45.0
